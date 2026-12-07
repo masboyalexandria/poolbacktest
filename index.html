@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PoolBacktest — honest DEX strategy backtests on Solana</title>
+<meta name="description" content="Backtest trading rules on real Solana pool history from CoinGecko onchain data. Fees, slippage, drawdown and liquidity shown next to every result. No survivorship games.">
+<style>
+:root{--bg:#0b0f14;--card:#121922;--line:#22304a;--text:#e8eef7;--muted:#93a4bd;--acc:#37d99a;--bad:#ff6b6b;--warn:#ffb84d}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:20px 16px 8px;max-width:1100px;margin:auto}
+h1{font-size:26px;margin:0 0 4px}.sub{color:var(--muted);max-width:760px;line-height:1.5}
+main{max-width:1100px;margin:auto;padding:12px 16px 40px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:4px}
+input,select{background:#0d141f;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px}
+button{background:var(--acc);color:#06251a;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+.pool{border:1px solid var(--line);border-radius:10px;padding:10px;cursor:pointer;min-width:210px;flex:1}
+.pool:hover{border-color:var(--acc)}.pool b{font-size:15px}
+.small{font-size:12px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:#0d141f;border:1px solid var(--line);border-radius:10px;padding:10px}
+.stat .v{font-size:20px;font-weight:800}.pos{color:var(--acc)}.neg{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{border-bottom:1px solid var(--line);padding:6px;text-align:right}td:first-child,th:first-child{text-align:left}
+canvas{width:100%;height:260px;background:#0d141f;border:1px solid var(--line);border-radius:10px}
+.risk{border-left:4px solid var(--warn);padding:8px 12px;background:#171207;border-radius:0 8px 8px 0}
+footer{max-width:1100px;margin:auto;padding:0 16px 30px;color:var(--muted);font-size:13px}
+a{color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+<h1>PoolBacktest</h1>
+<p class="sub">Test trading rules on <b>real Solana pool history</b> from CoinGecko onchain data — including pools that later died. Every result shows its fees, slippage, max drawdown and pool liquidity next to the return, so a pretty number can't hide an ugly risk. Signals fill at the next candle's open: no lookahead.</p>
+</header>
+<main>
+<section class="card">
+<h3 style="margin-top:0">1 · Pick a Solana pool</h3>
+<div class="row">
+<div style="flex:2;min-width:240px"><label>Search by token or pool address</label><input id="q" style="width:100%" placeholder="e.g. AVA, SOL, or a pool address"></div>
+<button id="searchBtn">Search</button>
+<button id="trendBtn" class="ghost">Trending pools</button>
+</div>
+<div id="pools" class="row" style="margin-top:12px"></div>
+<div id="poolInfo" style="margin-top:12px"></div>
+</section>
+
+<section class="card">
+<h3 style="margin-top:0">2 · Strategy &amp; costs (shown, never hidden)</h3>
+<div class="row">
+<div><label>Strategy</label><select id="strategy"><option value="sma">SMA crossover</option><option value="dip">Dip buyer</option></select></div>
+<div id="smaParams" class="row">
+<div><label>Fast SMA</label><input id="fast" type="number" value="9" min="2" max="100"></div>
+<div><label>Slow SMA</label><input id="slow" type="number" value="21" min="3" max="200"></div>
+</div>
+<div id="dipParams" class="row" style="display:none">
+<div><label>Lookback (bars)</label><input id="lookback" type="number" value="30" min="5" max="200"></div>
+<div><label>Dip %</label><input id="dipPct" type="number" value="20" min="1" max="90"></div>
+<div><label>Take profit %</label><input id="tpPct" type="number" value="25" min="1" max="500"></div>
+<div><label>Stop loss %</label><input id="slPct" type="number" value="15" min="1" max="90"></div>
+</div>
+<div><label>Timeframe</label><select id="tf"><option value="day">Daily</option><option value="hour">Hourly</option></select></div>
+<div><label>Capital (USD)</label><input id="capital" type="number" value="1000" min="10"></div>
+<div><label>Swap fee (bps)</label><input id="feeBps" type="number" value="25" min="0" max="500"></div>
+<div><label>Slippage (bps)</label><input id="slipBps" type="number" value="50" min="0" max="2000"></div>
+<button id="runBtn">Run backtest</button>
+</div>
+<p class="small">Defaults: 25 bps pool fee + 50 bps slippage per fill. Raise slippage for thin pools — the risk card below tells you how thin yours is.</p>
+</section>
+
+<section class="card" id="results" style="display:none">
+<h3 style="margin-top:0">3 · Result — return <i>and</i> risk</h3>
+<div class="stats" id="stats"></div>
+<canvas id="chart" width="1000" height="260"></canvas>
+<p class="small">Green: strategy equity. Grey: buy &amp; hold (same entry costs). Both start at your capital.</p>
+<div id="riskBox" class="risk"></div>
+<h4>Trades</h4>
+<div style="overflow:auto"><table id="trades"></table></div>
+<div class="row" style="margin-top:10px"><button id="exportBtn" class="ghost">Export decision log (JSON)</button><span class="small">Inputs + assumptions + trades, so anyone can reproduce this run.</span></div>
+</section>
+<section class="card"><h3 style="margin-top:0">How to read this honestly</h3>
+<p class="sub">A backtest on one surviving pool overstates what a typical pool would have done. PoolBacktest therefore (1) keeps dead-pool history in the data instead of dropping it, (2) flags gaps and zero-volume stretches, (3) prints liquidity and drawdown beside every return, and (4) charges fees and slippage on every fill. Past pool behaviour does not predict future returns; this is a research tool, not financial advice.</p>
+</section>
+</main>
+<footer>Market &amp; onchain data by <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">CoinGecko</a> (CoinGecko onchain API). Built for the CoinGecko × Superteam Long Tail hackathon, Trading &amp; Financial Markets track. Open source — see the GitHub repo linked from the submission.</footer>
+<script type="module" src="app.js"></script>
+</body>
+</html>

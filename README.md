@@ -2,6 +2,9 @@
 
 **One line:** test trading rules on real Solana pool history from CoinGecko onchain data, with fees, slippage, drawdown and liquidity printed next to every return — including pools that later died.
 
+- **Live app:** https://masboyalexandria.github.io/poolbacktest/
+- **Demo video:** https://youtu.be/Mh5Q3QQo-3c
+
 ![PoolBacktest equity curve vs buy & hold](docs/equity-curve.png)
 
 ## Why this exists
